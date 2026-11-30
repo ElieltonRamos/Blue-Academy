@@ -1,0 +1,222 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+enum Role {
+  ADMIN
+  OPERATOR
+  CUSTOMER
+}
+
+enum Recurrence {
+  MONTHLY
+  YEARLY
+}
+
+enum DiscountType {
+  PERCENT
+  FIXED
+}
+
+enum SubscriptionStatus {
+  PENDING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+}
+
+enum ChargeStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+  CANCELED
+}
+
+model Company {
+  id        Int      @id @default(1)
+  name      String
+  cnpj      String
+  logoUrl   String?
+  email     String
+  phone     String
+  zipCode   String
+  street    String
+  number    String
+  district  String
+  city      String
+  state     String   @db.Char(2)
+  updatedAt DateTime @updatedAt
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role     @default(OPERATOR)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  customer  Customer?
+  auditLogs AuditLog[]
+}
+
+model Plan {
+  id            Int        @id @default(autoincrement())
+  name          String
+  recurrence    Recurrence
+  price         Decimal    @db.Decimal(10, 2)
+  promoPrice    Decimal?   @db.Decimal(10, 2)
+  loyaltyMonths Int        @default(0)
+  highlight     Boolean    @default(false)
+  active        Boolean    @default(true)
+  sortOrder     Int        @default(0)
+  pagarmePlanId String?    @unique
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  subscriptions Subscription[]
+  vouchers      Voucher[]
+}
+
+model Voucher {
+  id            Int          @id @default(autoincrement())
+  code          String       @unique
+  discountType  DiscountType
+  discountValue Decimal      @db.Decimal(10, 2)
+  validUntil    DateTime?
+  maxUses       Int?
+  usedCount     Int          @default(0)
+  active        Boolean      @default(true)
+  planId        Int?
+  createdAt     DateTime     @default(now())
+
+  plan          Plan?          @relation(fields: [planId], references: [id])
+  subscriptions Subscription[]
+
+  @@index([planId])
+}
+
+model Customer {
+  id                Int      @id @default(autoincrement())
+  userId            Int      @unique
+  cpf               String   @unique @db.VarChar(11)
+  birthDate         DateTime @db.Date
+  firstName         String
+  lastName          String
+  phoneDdi          String   @default("55")
+  phone             String
+  acceptsMarketing  Boolean  @default(false)
+  pagarmeCustomerId String?  @unique
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user          User           @relation(fields: [userId], references: [id])
+  addresses     Address[]
+  cards         PaymentCard[]
+  subscriptions Subscription[]
+}
+
+model Address {
+  id         Int      @id @default(autoincrement())
+  customerId Int
+  zipCode    String   @db.VarChar(8)
+  street     String
+  number     String
+  complement String?
+  district   String
+  city       String
+  state      String   @db.Char(2)
+  createdAt  DateTime @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+}
+
+model PaymentCard {
+  id            Int      @id @default(autoincrement())
+  customerId    Int
+  pagarmeCardId String   @unique
+  brand         String
+  last4         String   @db.Char(4)
+  holderName    String
+  expMonth      Int
+  expYear       Int
+  createdAt     DateTime @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+}
+
+model Subscription {
+  id                    Int                @id @default(autoincrement())
+  customerId            Int
+  planId                Int
+  voucherId             Int?
+  status                SubscriptionStatus @default(PENDING)
+  promotional           Boolean            @default(false)
+  startedAt             DateTime?
+  loyaltyEndsAt         DateTime?
+  canceledAt            DateTime?
+  pagarmeSubscriptionId String?            @unique
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+
+  customer Customer @relation(fields: [customerId], references: [id])
+  plan     Plan     @relation(fields: [planId], references: [id])
+  voucher  Voucher? @relation(fields: [voucherId], references: [id])
+  charges  Charge[]
+
+  @@index([customerId, promotional, startedAt])
+  @@index([planId])
+  @@index([status])
+}
+
+model Charge {
+  id              Int          @id @default(autoincrement())
+  subscriptionId  Int
+  amount          Decimal      @db.Decimal(10, 2)
+  status          ChargeStatus @default(PENDING)
+  dueDate         DateTime?
+  paidAt          DateTime?
+  failureReason   String?
+  pagarmeChargeId String?      @unique
+  createdAt       DateTime     @default(now())
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id])
+
+  @@index([subscriptionId])
+  @@index([status, dueDate])
+}
+
+model WebhookEvent {
+  id          Int       @id @default(autoincrement())
+  externalId  String    @unique
+  type        String
+  payload     Json
+  processedAt DateTime?
+  createdAt   DateTime  @default(now())
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  action    String
+  entity    String
+  entityId  String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([entity, entityId])
+}
