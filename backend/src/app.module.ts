@@ -12,9 +12,14 @@ import { ChargesModule } from './modules/charges/charges.module';
 import { CheckoutModule } from './modules/checkout/checkout.module';
 import { PagarmeModule } from './modules/payments/pagarme/pagarme.module';
 import { PrismaModule } from './core/database/prisma.module';
+import { ConfigModule } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { JwtAuthGuard } from './core/guards/jwt-auth.guard';
+import { RolesGuard } from './core/guards/roles.guard';
 
 @Module({
   imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
     PrismaModule,
     AuthModule,
     UsersModule,
@@ -28,6 +33,6 @@ import { PrismaModule } from './core/database/prisma.module';
     PagarmeModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [AppService, { provide: APP_GUARD, useClass: JwtAuthGuard }, { provide: APP_GUARD, useClass: RolesGuard }],
 })
 export class AppModule {}

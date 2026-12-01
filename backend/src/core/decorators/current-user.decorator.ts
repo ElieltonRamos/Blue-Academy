@@ -3,6 +3,7 @@ import { Role } from '../../../generated/prisma/client';
 
 export interface JwtPayload {
   sub: number;
+  name: string;
   role: Role;
   customerId: number | null;
 }

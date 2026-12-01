@@ -79,103 +79,110 @@ model Plan {
   name          String
   recurrence    Recurrence
   price         Decimal    @db.Decimal(10, 2)
-  promoPrice    Decimal?   @db.Decimal(10, 2)
-  loyaltyMonths Int        @default(0)
+  promoPrice    Decimal?   @map("promo_price") @db.Decimal(10, 2)
+  loyaltyMonths Int        @default(0) @map("loyalty_months")
   highlight     Boolean    @default(false)
   active        Boolean    @default(true)
-  sortOrder     Int        @default(0)
-  pagarmePlanId String?    @unique
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
+  sortOrder     Int        @default(0) @map("sort_order")
+  pagarmePlanId String?    @unique @map("pagarme_plan_id")
+  createdAt     DateTime   @default(now()) @map("created_at")
+  updatedAt     DateTime   @updatedAt @map("updated_at")
 
   subscriptions Subscription[]
   vouchers      Voucher[]
+
+  @@map("plans")
 }
 
 model Voucher {
   id            Int          @id @default(autoincrement())
   code          String       @unique
-  discountType  DiscountType
-  discountValue Decimal      @db.Decimal(10, 2)
-  validUntil    DateTime?
-  maxUses       Int?
-  usedCount     Int          @default(0)
+  discountType  DiscountType @map("discount_type")
+  discountValue Decimal      @map("discount_value") @db.Decimal(10, 2)
+  validUntil    DateTime?    @map("valid_until")
+  maxUses       Int?         @map("max_uses")
+  usedCount     Int          @default(0) @map("used_count")
   active        Boolean      @default(true)
-  planId        Int?
-  createdAt     DateTime     @default(now())
+  planId        Int?         @map("plan_id")
+  createdAt     DateTime     @default(now()) @map("created_at")
 
   plan          Plan?          @relation(fields: [planId], references: [id])
   subscriptions Subscription[]
 
   @@index([planId])
+  @@map("vouchers")
 }
 
 model Customer {
   id                Int      @id @default(autoincrement())
-  userId            Int      @unique
+  userId            Int      @unique @map("user_id")
   cpf               String   @unique @db.VarChar(11)
-  birthDate         DateTime @db.Date
-  firstName         String
-  lastName          String
-  phoneDdi          String   @default("55")
+  birthDate         DateTime @map("birth_date") @db.Date
+  firstName         String   @map("first_name")
+  lastName          String   @map("last_name")
+  phoneDdi          String   @default("55") @map("phone_ddi")
   phone             String
-  acceptsMarketing  Boolean  @default(false)
-  pagarmeCustomerId String?  @unique
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  acceptsMarketing  Boolean  @default(false) @map("accepts_marketing")
+  pagarmeCustomerId String?  @unique @map("pagarme_customer_id")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
 
   user          User           @relation(fields: [userId], references: [id])
   addresses     Address[]
   cards         PaymentCard[]
   subscriptions Subscription[]
+
+  @@map("customers")
 }
 
 model Address {
   id         Int      @id @default(autoincrement())
-  customerId Int
-  zipCode    String   @db.VarChar(8)
+  customerId Int      @map("customer_id")
+  zipCode    String   @map("zip_code") @db.VarChar(8)
   street     String
   number     String
   complement String?
   district   String
   city       String
   state      String   @db.Char(2)
-  createdAt  DateTime @default(now())
+  createdAt  DateTime @default(now()) @map("created_at")
 
   customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
   @@index([customerId])
+  @@map("addresses")
 }
 
 model PaymentCard {
   id            Int      @id @default(autoincrement())
-  customerId    Int
-  pagarmeCardId String   @unique
+  customerId    Int      @map("customer_id")
+  pagarmeCardId String   @unique @map("pagarme_card_id")
   brand         String
   last4         String   @db.Char(4)
-  holderName    String
-  expMonth      Int
-  expYear       Int
-  createdAt     DateTime @default(now())
+  holderName    String   @map("holder_name")
+  expMonth      Int      @map("exp_month")
+  expYear       Int      @map("exp_year")
+  createdAt     DateTime @default(now()) @map("created_at")
 
   customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
   @@index([customerId])
+  @@map("payment_cards")
 }
 
 model Subscription {
   id                    Int                @id @default(autoincrement())
-  customerId            Int
-  planId                Int
-  voucherId             Int?
+  customerId            Int                @map("customer_id")
+  planId                Int                @map("plan_id")
+  voucherId             Int?               @map("voucher_id")
   status                SubscriptionStatus @default(PENDING)
   promotional           Boolean            @default(false)
-  startedAt             DateTime?
-  loyaltyEndsAt         DateTime?
-  canceledAt            DateTime?
-  pagarmeSubscriptionId String?            @unique
-  createdAt             DateTime           @default(now())
-  updatedAt             DateTime           @updatedAt
+  startedAt             DateTime?          @map("started_at")
+  loyaltyEndsAt         DateTime?          @map("loyalty_ends_at")
+  canceledAt            DateTime?          @map("canceled_at")
+  pagarmeSubscriptionId String?            @unique @map("pagarme_subscription_id")
+  createdAt             DateTime           @default(now()) @map("created_at")
+  updatedAt             DateTime           @updatedAt @map("updated_at")
 
   customer Customer @relation(fields: [customerId], references: [id])
   plan     Plan     @relation(fields: [planId], references: [id])
@@ -185,44 +192,49 @@ model Subscription {
   @@index([customerId, promotional, startedAt])
   @@index([planId])
   @@index([status])
+  @@map("subscriptions")
 }
 
 model Charge {
   id              Int          @id @default(autoincrement())
-  subscriptionId  Int
+  subscriptionId  Int          @map("subscription_id")
   amount          Decimal      @db.Decimal(10, 2)
   status          ChargeStatus @default(PENDING)
-  dueDate         DateTime?
-  paidAt          DateTime?
-  failureReason   String?
-  pagarmeChargeId String?      @unique
-  createdAt       DateTime     @default(now())
+  dueDate         DateTime?    @map("due_date")
+  paidAt          DateTime?    @map("paid_at")
+  failureReason   String?      @map("failure_reason")
+  pagarmeChargeId String?      @unique @map("pagarme_charge_id")
+  createdAt       DateTime     @default(now()) @map("created_at")
 
   subscription Subscription @relation(fields: [subscriptionId], references: [id])
 
   @@index([subscriptionId])
   @@index([status, dueDate])
+  @@map("charges")
 }
 
 model WebhookEvent {
   id          Int       @id @default(autoincrement())
-  externalId  String    @unique
+  externalId  String    @unique @map("external_id")
   type        String
   payload     Json
-  processedAt DateTime?
-  createdAt   DateTime  @default(now())
+  processedAt DateTime? @map("processed_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@map("webhook_events")
 }
 
 model AuditLog {
   id        Int      @id @default(autoincrement())
-  userId    Int
+  userId    Int      @map("user_id")
   action    String
   entity    String
-  entityId  String
-  createdAt DateTime @default(now())
+  entityId  String   @map("entity_id")
+  createdAt DateTime @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [id])
 
   @@index([userId])
   @@index([entity, entityId])
+  @@map("audit_logs")
 }

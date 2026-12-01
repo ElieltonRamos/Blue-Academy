@@ -16,6 +16,7 @@ export async function seedCompany(prisma: PrismaClient) {
       district: 'Centro',
       city: 'São Paulo',
       state: 'SP',
+      licenseKey: 'licensa',
     },
   });
 

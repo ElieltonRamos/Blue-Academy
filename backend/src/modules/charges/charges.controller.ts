@@ -2,8 +2,10 @@ import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/commo
 import { ChargesService } from './charges.service';
 import { CreateChargeDto } from './dto/create-charge.dto';
 import { UpdateChargeDto } from './dto/update-charge.dto';
+import { ApiBearerAuth } from '@nestjs/swagger';
 
 @Controller('charges')
+@ApiBearerAuth()
 export class ChargesController {
   constructor(private readonly chargesService: ChargesService) {}
 

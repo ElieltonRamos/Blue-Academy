@@ -1,34 +1,43 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+// src/modules/company/company.controller.ts
+import { Body, Controller, Get, HttpStatus, Patch, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CompanyService } from './company.service';
-import { CreateCompanyDto } from './dto/create-company.dto';
+import { CompanyResponseDto } from './dto/company-response.dto';
 import { UpdateCompanyDto } from './dto/update-company.dto';
+import { JwtAuthGuard } from '../../core/guards/jwt-auth.guard';
+import { RolesGuard } from '../../core/guards/roles.guard';
+import { Role } from '../../../generated/prisma/client';
+import { Roles } from '../../core/decorators/roles.decorator';
+import { CurrentUser } from '../../core/decorators/current-user.decorator';
+import type { JwtPayload } from '../../core/decorators/current-user.decorator';
 
+@ApiTags('company')
+@ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(Role.ADMIN)
 @Controller('company')
 export class CompanyController {
   constructor(private readonly companyService: CompanyService) {}
 
-  @Post()
-  create(@Body() createCompanyDto: CreateCompanyDto) {
-    return this.companyService.create(createCompanyDto);
+  // Quem executou a ação, para os logs do service
+  private actorOf(user: JwtPayload): string {
+    return `${user.name} (#${user.sub})`;
   }
 
   @Get()
-  findAll() {
-    return this.companyService.findAll();
+  @ApiOperation({ summary: 'Buscar dados da empresa' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Dados da empresa retornados', type: CompanyResponseDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Empresa não encontrada' })
+  getCompany(@CurrentUser() user: JwtPayload) {
+    return this.companyService.getCompany(this.actorOf(user));
   }
 
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.companyService.findOne(+id);
-  }
-
-  @Patch(':id')
-  update(@Param('id') id: string, @Body() updateCompanyDto: UpdateCompanyDto) {
-    return this.companyService.update(+id, updateCompanyDto);
-  }
-
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.companyService.remove(+id);
+  @Patch()
+  @ApiOperation({ summary: 'Atualizar dados da empresa' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Empresa atualizada com sucesso', type: CompanyResponseDto })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Dados inválidos' })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Empresa não encontrada' })
+  update(@Body() dto: UpdateCompanyDto, @CurrentUser() user: JwtPayload) {
+    return this.companyService.update(dto, this.actorOf(user));
   }
 }

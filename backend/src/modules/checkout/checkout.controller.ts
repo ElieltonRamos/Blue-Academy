@@ -2,8 +2,10 @@ import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/commo
 import { CheckoutService } from './checkout.service';
 import { CreateCheckoutDto } from './dto/create-checkout.dto';
 import { UpdateCheckoutDto } from './dto/update-checkout.dto';
+import { ApiBearerAuth } from '@nestjs/swagger';
 
 @Controller('checkout')
+@ApiBearerAuth()
 export class CheckoutController {
   constructor(private readonly checkoutService: CheckoutService) {}
 

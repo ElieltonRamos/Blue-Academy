@@ -2,8 +2,10 @@ import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/commo
 import { PlansService } from './plans.service';
 import { CreatePlanDto } from './dto/create-plan.dto';
 import { UpdatePlanDto } from './dto/update-plan.dto';
+import { ApiBearerAuth } from '@nestjs/swagger';
 
 @Controller('plans')
+@ApiBearerAuth()
 export class PlansController {
   constructor(private readonly plansService: PlansService) {}
 

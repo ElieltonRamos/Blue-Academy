@@ -42,6 +42,8 @@ export const upperOrNull = ({ value }: { value: unknown }) => {
   return upper === '' ? null : upper;
 };
 
+export const notUndefined = (_: unknown, value: unknown) => value !== undefined;
+
 export const digits = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.replace(/\D/g, '') : value);
 
 export function IsDateOnly(field: string) {

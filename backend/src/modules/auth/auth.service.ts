@@ -1,26 +1,47 @@
-import { Injectable } from '@nestjs/common';
-import { CreateAuthDto } from './dto/create-auth.dto';
-import { UpdateAuthDto } from './dto/update-auth.dto';
+import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import * as bcrypt from 'bcryptjs';
+import type { JwtPayload } from '../../core/decorators/current-user.decorator';
+import { PrismaService } from '../../core/database/prisma.service';
+
+const INVALID_CREDENTIALS = 'Email ou senha inválidos';
 
 @Injectable()
 export class AuthService {
-  create(createAuthDto: CreateAuthDto) {
-    return 'This action adds a new auth';
-  }
+  private readonly logger = new Logger(AuthService.name);
 
-  findAll() {
-    return `This action returns all auth`;
-  }
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly jwtService: JwtService,
+  ) {}
 
-  findOne(id: number) {
-    return `This action returns a #${id} auth`;
-  }
+  // Login é público: não recebe actor. Nunca logar email, senha nem token.
+  async login(email: string, password: string): Promise<{ accessToken: string }> {
+    const user = await this.prisma.client.user.findUnique({ where: { email }, include: { customer: { select: { id: true } } } });
 
-  update(id: number, updateAuthDto: UpdateAuthDto) {
-    return `This action updates a #${id} auth`;
-  }
+    if (!user) {
+      this.logger.warn('Login negado: usuário não encontrado');
+      throw new UnauthorizedException(INVALID_CREDENTIALS);
+    }
 
-  remove(id: number) {
-    return `This action removes a #${id} auth`;
+    if (!user.active) {
+      this.logger.warn(`Login negado: usuário inativo (id=${user.id})`);
+      throw new UnauthorizedException(INVALID_CREDENTIALS);
+    }
+
+    const passwordMatches = await bcrypt.compare(password, user.passwordHash);
+
+    if (!passwordMatches) {
+      this.logger.warn(`Login negado: senha inválida (id=${user.id})`);
+      throw new UnauthorizedException(INVALID_CREDENTIALS);
+    }
+
+    const payload: JwtPayload = { sub: user.id, name: user.name, role: user.role, customerId: user.customer?.id ?? null };
+
+    const accessToken = await this.jwtService.signAsync(payload);
+
+    this.logger.log(`Login realizado (id=${user.id})`);
+
+    return { accessToken };
   }
 }
