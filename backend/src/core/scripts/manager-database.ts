@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-/* eslint-disable @typescript-eslint/no-unused-vars */
 
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as readline from 'readline';
@@ -13,13 +13,10 @@ import { runSeeds } from './database-seed';
 // ============================================
 
 const dbConfig = {
-  host: (process.env.DATABASE_HOST || 'localhost').replace(
-    'localhost',
-    '127.0.0.1',
-  ),
+  host: (process.env.DATABASE_HOST || 'localhost').replace('localhost', '127.0.0.1'),
   user: process.env.DATABASE_USER || 'root',
   password: process.env.DATABASE_PASSWORD || 'password',
-  database: process.env.DATABASE_NAME || 'db_carga_gestor',
+  database: process.env.DATABASE_NAME || 'db_blue_academy',
   port: Number(process.env.DATABASE_PORT) || 3306,
   allowPublicKeyRetrieval: true,
 };
@@ -85,11 +82,13 @@ async function ensureMigrationsTable(conn: mariadb.Connection): Promise<void> {
   `);
 }
 
-async function getExecutedMigrations(
-  conn: mariadb.Connection,
-): Promise<string[]> {
+// Só conta migrations concluídas: uma que falhou no meio fica sem finished_at
+// e precisa ser executada de novo.
+async function getExecutedMigrations(conn: mariadb.Connection): Promise<string[]> {
   const rows = await conn.query<{ migration_name: string }[]>(
-    'SELECT migration_name FROM _prisma_migrations WHERE rolled_back_at IS NULL ORDER BY started_at',
+    `SELECT migration_name FROM _prisma_migrations
+     WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+     ORDER BY started_at`,
   );
   return rows.map((row) => row.migration_name);
 }
@@ -103,30 +102,29 @@ function getMigrationFolders(): string[] {
     .readdirSync(migrationsDir)
     .filter((name) => {
       const fullPath = path.join(migrationsDir, name);
-      return (
-        fs.statSync(fullPath).isDirectory() &&
-        fs.existsSync(path.join(fullPath, 'migration.sql'))
-      );
+      return fs.statSync(fullPath).isDirectory() && fs.existsSync(path.join(fullPath, 'migration.sql'));
     })
     .sort();
 }
 
-function generateChecksum(content: string): string {
-  let hash = 0;
-  for (let i = 0; i < content.length; i++) {
-    const char = content.charCodeAt(i);
-    hash = (hash << 5) - hash + char;
-    hash = hash & hash;
-  }
-  return Math.abs(hash).toString(16).padStart(16, '0');
-}
-
-function generateUUID(): string {
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    const v = c === 'x' ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
+async function hasTables(): Promise<boolean> {
+  const conn = await mariadb.createConnection({
+    host: dbConfig.host,
+    user: dbConfig.user,
+    password: dbConfig.password,
+    database: dbConfig.database,
+    port: dbConfig.port,
   });
+
+  try {
+    const rows = await conn.query<{ total: bigint | number }[]>(
+      'SELECT COUNT(*) AS total FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?',
+      [dbConfig.database],
+    );
+    return Number(rows[0].total) > 0;
+  } finally {
+    await conn.end();
+  }
 }
 
 // ============================================
@@ -165,19 +163,14 @@ async function runMigrations(): Promise<void> {
     return;
   }
 
-  const conn = await mariadb.createConnection({
-    ...dbConfig,
-    multipleStatements: true,
-  });
+  const conn = await mariadb.createConnection({ ...dbConfig, multipleStatements: true });
 
   try {
     await ensureMigrationsTable(conn);
 
     const executedMigrations = await getExecutedMigrations(conn);
     const allMigrations = getMigrationFolders();
-    const pendingMigrations = allMigrations.filter(
-      (m) => !executedMigrations.includes(m),
-    );
+    const pendingMigrations = allMigrations.filter((m) => !executedMigrations.includes(m));
 
     if (pendingMigrations.length === 0) {
       console.log('✅ Todas as migrations já foram executadas.\n');
@@ -192,8 +185,8 @@ async function runMigrations(): Promise<void> {
 
       console.log(`   ⏳ Executando: ${migrationName}`);
 
-      const migrationId = generateUUID();
-      const checksum = generateChecksum(sqlContent);
+      const migrationId = crypto.randomUUID();
+      const checksum = crypto.createHash('sha256').update(sqlContent).digest('hex');
 
       await conn.query(
         `INSERT INTO _prisma_migrations (id, checksum, migration_name, started_at, applied_steps_count)
@@ -204,24 +197,21 @@ async function runMigrations(): Promise<void> {
       try {
         await conn.query(sqlContent);
 
-        await conn.query(
-          `UPDATE _prisma_migrations SET finished_at = NOW(), applied_steps_count = 1 WHERE id = ?`,
-          [migrationId],
-        );
+        await conn.query(`UPDATE _prisma_migrations SET finished_at = NOW(), applied_steps_count = 1 WHERE id = ?`, [
+          migrationId,
+        ]);
 
         console.log(`   ✅ Concluída: ${migrationName}`);
       } catch (err) {
-        await conn.query(
-          `UPDATE _prisma_migrations SET logs = ? WHERE id = ?`,
-          [err instanceof Error ? err.message : String(err), migrationId],
-        );
+        await conn.query(`UPDATE _prisma_migrations SET logs = ? WHERE id = ?`, [
+          err instanceof Error ? err.message : String(err),
+          migrationId,
+        ]);
         throw err;
       }
     }
 
-    console.log(
-      `\n✅ ${pendingMigrations.length} migrations executadas com sucesso!\n`,
-    );
+    console.log(`\n✅ ${pendingMigrations.length} migrations executadas com sucesso!\n`);
   } finally {
     await conn.end();
   }
@@ -260,17 +250,24 @@ async function dropAllTables(): Promise<void> {
   }
 }
 
+// Backup de segurança antes de operações destrutivas (reset e restore).
+// Se o banco não tem tabelas, não há o que salvar. Se o backup falhar, a operação é interrompida.
+async function backupBeforeDestructive(): Promise<void> {
+  if (!(await hasTables())) return;
+  console.log('🛟 Backup de segurança antes da operação...');
+  await execBackup();
+}
+
 async function resetDatabase(): Promise<void> {
   if (!migrationsDir) {
-    console.log(
-      '❌ Pasta de migrations não encontrada. Reset cancelado, nada foi removido.\n',
-    );
+    console.log('❌ Pasta de migrations não encontrada. Reset cancelado, nada foi removido.\n');
     return;
   }
 
   console.log('\n🔴 RESETANDO banco de dados...\n');
 
   await ensureDatabaseExists();
+  await backupBeforeDestructive();
 
   console.log('📋 Removendo tabelas existentes...\n');
   await dropAllTables();
@@ -288,9 +285,10 @@ async function resetDatabase(): Promise<void> {
 async function showStatus(): Promise<void> {
   console.log('\n📊 Status do banco de dados:\n');
 
-  let dbOnline = false;
+  let conn: mariadb.Connection | undefined;
+
   try {
-    const conn = await mariadb.createConnection({
+    conn = await mariadb.createConnection({
       host: dbConfig.host,
       user: dbConfig.user,
       password: dbConfig.password,
@@ -298,19 +296,14 @@ async function showStatus(): Promise<void> {
       port: dbConfig.port,
     });
 
-    dbOnline = true;
     await ensureMigrationsTable(conn);
 
     const executedMigrations = await getExecutedMigrations(conn);
     const allMigrations = getMigrationFolders();
-    const pendingMigrations = allMigrations.filter(
-      (m) => !executedMigrations.includes(m),
-    );
+    const pendingMigrations = allMigrations.filter((m) => !executedMigrations.includes(m));
 
     console.log('🔹 Conexão:');
-    console.log(
-      `   ✅ Online: ${dbConfig.database}@${dbConfig.host}:${dbConfig.port}`,
-    );
+    console.log(`   ✅ Online: ${dbConfig.database}@${dbConfig.host}:${dbConfig.port}`);
 
     console.log('\n🔹 Migrations:');
     console.log(`   ✅ Executadas: ${executedMigrations.length}`);
@@ -325,13 +318,11 @@ async function showStatus(): Promise<void> {
       console.log('\n   Pendentes:');
       pendingMigrations.forEach((m) => console.log(`      - ${m}`));
     }
-
-    await conn.end();
   } catch (err) {
-    if (!dbOnline) {
-      console.log('🔹 Conexão:');
-      console.log(`   ❌ Offline: ${err instanceof Error ? err.message : err}`);
-    }
+    console.log('🔹 Conexão:');
+    console.log(`   ❌ Erro: ${err instanceof Error ? err.message : err}`);
+  } finally {
+    await conn?.end().catch(() => undefined);
   }
 
   console.log('');
@@ -370,20 +361,21 @@ async function execBackup(): Promise<void> {
   const timestamp = new Date().toISOString().replace(/:/g, '-').slice(0, 19);
   const backupFile = path.join(backupDir, `backup-${timestamp}.sql`);
 
-  manageBackupFiles(backupDir, 5);
+  fs.mkdirSync(backupDir, { recursive: true });
 
   try {
     await dumpDatabase(dbConfig, backupFile);
     const stats = fs.statSync(backupFile);
     const sizeMB = (stats.size / 1024 / 1024).toFixed(2);
 
+    // Só remove os antigos depois que o novo backup foi gerado com sucesso
+    manageBackupFiles(backupDir, 5);
+
     console.log(`   ✅ Backup concluído!`);
     console.log(`   📁 Arquivo: ${backupFile}`);
     console.log(`   📊 Tamanho: ${sizeMB} MB\n`);
   } catch (err) {
-    console.log(
-      `   ❌ Erro no backup: ${err instanceof Error ? err.message : err}\n`,
-    );
+    console.log(`   ❌ Erro no backup: ${err instanceof Error ? err.message : err}\n`);
     throw err;
   }
 }
@@ -441,9 +433,7 @@ async function restoreBackup(): Promise<void> {
   if (!fs.existsSync(backupFile)) {
     console.log('   ❌ Arquivo backup.sql não encontrado na raiz.\n');
     console.log('   📍 Esperado em: ' + backupFile);
-    console.log(
-      '   💡 Coloque o arquivo backup.sql na pasta raiz e tente novamente.\n',
-    );
+    console.log('   💡 Coloque o arquivo backup.sql na pasta raiz e tente novamente.\n');
     return;
   }
 
@@ -451,6 +441,8 @@ async function restoreBackup(): Promise<void> {
   const sizeMB = (stats.size / 1024 / 1024).toFixed(2);
   console.log(`   📁 Arquivo encontrado: ${backupFile}`);
   console.log(`   📊 Tamanho: ${sizeMB} MB\n`);
+
+  await backupBeforeDestructive();
 
   console.log('📋 Removendo tabelas existentes...\n');
   await dropAllTables();
@@ -465,9 +457,7 @@ async function restoreBackup(): Promise<void> {
     }
     console.log(`   ✅ Backup restaurado com sucesso! (${count} statements)\n`);
   } catch (err) {
-    console.log(
-      `   ❌ Erro na restauração: ${err instanceof Error ? err.message : err}\n`,
-    );
+    console.log(`   ❌ Erro na restauração: ${err instanceof Error ? err.message : err}\n`);
     throw err;
   } finally {
     await conn.end().catch(() => undefined);
@@ -480,7 +470,7 @@ async function restoreBackup(): Promise<void> {
 
 function showMenu(): void {
   console.log('\n╔════════════════════════════════════════════╗');
-  console.log('║   🗄️  GERENCIADOR DE BANCO - CARGA GESTOR  ║');
+  console.log('║   🗄️  GERENCIADOR DE BANCO - BLUE ACADEMY  ║');
   console.log('╠════════════════════════════════════════════╣');
   console.log('║  1 - Criar banco de dados                  ║');
   console.log('║  2 - Rodar migrations                      ║');
@@ -494,10 +484,7 @@ function showMenu(): void {
 }
 
 async function promptUser(question: string): Promise<string> {
-  const rl = readline.createInterface({
-    input: process.stdin,
-    output: process.stdout,
-  });
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 
   return new Promise((resolve) => {
     rl.question(question, (answer) => {
@@ -508,10 +495,8 @@ async function promptUser(question: string): Promise<string> {
 }
 
 async function main(): Promise<void> {
-  console.log('\n🚀 Carga Gestor - Gerenciador de Banco de Dados\n');
-  console.log(
-    `📍 Banco: ${dbConfig.database}@${dbConfig.host}:${dbConfig.port}`,
-  );
+  console.log('\n🚀 Blue Academy - Gerenciador de Banco de Dados\n');
+  console.log(`📍 Banco: ${dbConfig.database}@${dbConfig.host}:${dbConfig.port}`);
 
   while (true) {
     showMenu();
@@ -529,9 +514,7 @@ async function main(): Promise<void> {
           await runSeeds(dbConfig);
           break;
         case '4': {
-          const confirm = await promptUser(
-            '⚠️  ATENÇÃO: Isso vai DELETAR todos os dados! Confirma? (sim/não): ',
-          );
+          const confirm = await promptUser('⚠️  ATENÇÃO: Isso vai DELETAR todos os dados! Confirma? (sim/não): ');
           if (confirm.toLowerCase() === 'sim') {
             await resetDatabase();
           } else {
@@ -546,9 +529,7 @@ async function main(): Promise<void> {
           await execBackup();
           break;
         case '7': {
-          const confirmRestore = await promptUser(
-            '⚠️  ATENÇÃO: Isso vai SOBRESCREVER os dados atuais! Confirma? (sim/não): ',
-          );
+          const confirmRestore = await promptUser('⚠️  ATENÇÃO: Isso vai SOBRESCREVER os dados atuais! Confirma? (sim/não): ');
           if (confirmRestore.toLowerCase() === 'sim') {
             await restoreBackup();
           } else {

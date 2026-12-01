@@ -40,32 +40,38 @@ enum ChargeStatus {
 }
 
 model Company {
-  id        Int      @id @default(1)
-  name      String
-  cnpj      String
-  logoUrl   String?
-  email     String
-  phone     String
-  zipCode   String
-  street    String
-  number    String
-  district  String
-  city      String
-  state     String   @db.Char(2)
-  updatedAt DateTime @updatedAt
+  id           Int      @id @default(1)
+  name         String
+  cnpj         String
+  licenseKey   String   @map("license_key")
+  licenseToken String?  @map("license_token") @db.Text
+  logoUrl      String?  @map("logo_url")
+  email        String
+  phone        String
+  zipCode      String   @map("zip_code")
+  street       String
+  number       String
+  district     String
+  city         String
+  state        String   @db.Char(2)
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("companies")
 }
 
 model User {
   id           Int      @id @default(autoincrement())
   name         String
   email        String   @unique
-  passwordHash String
+  passwordHash String   @map("password_hash")
   role         Role     @default(OPERATOR)
   active       Boolean  @default(true)
-  createdAt    DateTime @default(now())
+  createdAt    DateTime @default(now()) @map("created_at")
 
   customer  Customer?
   auditLogs AuditLog[]
+
+  @@map("users")
 }
 
 model Plan {

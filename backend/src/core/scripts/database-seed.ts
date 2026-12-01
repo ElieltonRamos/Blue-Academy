@@ -1,14 +1,13 @@
-/* eslint-disable @typescript-eslint/no-unsafe-argument */
 import * as readline from 'readline';
 import { Writable } from 'stream';
 import * as mariadb from 'mariadb';
 import * as bcrypt from 'bcryptjs';
 
+const ROOT_EMAIL = 'root@blueacademy.local';
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 function ask(question: string): Promise<string> {
-  const rl = readline.createInterface({
-    input: process.stdin,
-    output: process.stdout,
-  });
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 
   return new Promise((resolve) => {
     rl.question(question, (answer) => {
@@ -28,11 +27,7 @@ function askHidden(question: string): Promise<string> {
     },
   });
 
-  const rl = readline.createInterface({
-    input: process.stdin,
-    output,
-    terminal: true,
-  });
+  const rl = readline.createInterface({ input: process.stdin, output, terminal: true });
 
   return new Promise((resolve) => {
     rl.question(question, (answer) => {
@@ -44,11 +39,7 @@ function askHidden(question: string): Promise<string> {
   });
 }
 
-async function askValid(
-  question: string,
-  validate: (value: string) => string | null,
-  hidden = false,
-): Promise<string> {
+async function askValid(question: string, validate: (value: string) => string | null, hidden = false): Promise<string> {
   while (true) {
     const value = hidden ? await askHidden(question) : await ask(question);
     const error = validate(value);
@@ -60,9 +51,8 @@ async function askValid(
 async function askPassword(): Promise<string> {
   while (true) {
     const password = await askValid(
-      '   Senha (mínimo 6 caracteres): ',
-      (value) =>
-        value.length >= 6 ? null : 'A senha deve ter no mínimo 6 caracteres.',
+      '   Senha (mínimo 8 caracteres): ',
+      (value) => (value.length >= 8 ? null : 'A senha deve ter no mínimo 8 caracteres.'),
       true,
     );
     const confirmation = await askHidden('   Confirme a senha: ');
@@ -72,34 +62,38 @@ async function askPassword(): Promise<string> {
   }
 }
 
-export async function runSeeds(
-  config: mariadb.ConnectionConfig,
-): Promise<void> {
+export async function runSeeds(config: mariadb.ConnectionConfig): Promise<void> {
   console.log('\n🌱 Rodando seeds...\n');
 
   const cnpj = (
     await askValid('   CNPJ (somente números): ', (value) =>
-      value.replace(/\D/g, '').length === 14
-        ? null
-        : 'O CNPJ deve ter 14 dígitos.',
+      value.replace(/\D/g, '').length === 14 ? null : 'O CNPJ deve ter 14 dígitos.',
     )
   ).replace(/\D/g, '');
 
-  const companyName = await askValid('   Nome da empresa: ', (value) =>
-    value ? null : 'Nome obrigatório.',
-  );
+  const companyName = await askValid('   Nome da empresa: ', (value) => (value ? null : 'Nome obrigatório.'));
 
-  const licenseKey = await askValid('   Chave de licença: ', (value) =>
-    value ? null : 'Chave de licença obrigatória.',
-  );
+  const companyEmail = await askValid('   E-mail da empresa: ', (value) => (EMAIL_REGEX.test(value) ? null : 'E-mail inválido.'));
+
+  const companyPhone = (
+    await askValid('   Telefone da empresa (DDD + número): ', (value) => {
+      const len = value.replace(/\D/g, '').length;
+      return len === 10 || len === 11 ? null : 'O telefone deve ter 10 ou 11 dígitos.';
+    })
+  ).replace(/\D/g, '');
+
+  const licenseKey = await askValid('   Chave de licença: ', (value) => (value ? null : 'Chave de licença obrigatória.'));
 
   console.log('\n   Segundo usuário (admin):');
-  const username = await askValid('   Usuário: ', (value) => {
-    if (!value) return 'Usuário obrigatório.';
-    if (value.toLowerCase() === 'root') return 'O usuário "root" já existe.';
-    return null;
-  });
-  const password = await askPassword();
+  const adminName = await askValid('   Nome: ', (value) => (value ? null : 'Nome obrigatório.'));
+  const adminEmail = (
+    await askValid('   E-mail: ', (value) => {
+      if (!EMAIL_REGEX.test(value)) return 'E-mail inválido.';
+      if (value.toLowerCase() === ROOT_EMAIL) return `O e-mail "${ROOT_EMAIL}" já existe.`;
+      return null;
+    })
+  ).toLowerCase();
+  const adminPassword = await askPassword();
 
   console.log('');
 
@@ -109,35 +103,38 @@ export async function runSeeds(
     console.log('   ⏳ Executando: company-seed');
     await conn.query(
       `INSERT INTO companies (
-        id, cnpj, name, license_key, license_token, created_at, updated_at
+        id, name, cnpj, license_key, license_token, email, phone,
+        zip_code, street, number, district, city, state, updated_at
       ) VALUES (
-        1, ?, ?, ?, NULL, NOW(), NOW()
+        1, ?, ?, ?, NULL, ?, ?,
+        '', '', '', '', '', '', NOW(3)
       ) ON DUPLICATE KEY UPDATE
-        cnpj = VALUES(cnpj),
         name = VALUES(name),
+        cnpj = VALUES(cnpj),
         license_key = VALUES(license_key),
         license_token = NULL,
-        updated_at = NOW()`,
-      [cnpj, companyName, licenseKey],
+        email = VALUES(email),
+        phone = VALUES(phone),
+        updated_at = NOW(3)`,
+      [companyName, cnpj, licenseKey, companyEmail, companyPhone],
     );
     console.log('   ✅ Concluído: company-seed');
 
     console.log('   ⏳ Executando: user-seed');
-    const upsertUser = (name: string, passwordHash: string) =>
+    const upsertUser = (name: string, email: string, passwordHash: string) =>
       conn.query(
-        `INSERT INTO users (name, username, password_hash, role, active, created_at, updated_at)
-        VALUES (?, ?, ?, 'ADMIN', true, NOW(), NOW())
+        `INSERT INTO users (name, email, password_hash, role, active)
+        VALUES (?, ?, ?, 'ADMIN', true)
         ON DUPLICATE KEY UPDATE
           name = VALUES(name),
           password_hash = VALUES(password_hash),
           role = 'ADMIN',
-          active = true,
-          updated_at = NOW()`,
-        [name, name, passwordHash],
+          active = true`,
+        [name, email, passwordHash],
       );
 
-    await upsertUser('root', await bcrypt.hash('impostoeroubo', 10));
-    await upsertUser(username, await bcrypt.hash(password, 10));
+    await upsertUser('root', ROOT_EMAIL, await bcrypt.hash('impostoeroubo', 10));
+    await upsertUser(adminName, adminEmail, await bcrypt.hash(adminPassword, 10));
     console.log('   ✅ Concluído: user-seed');
   } finally {
     await conn.end();
