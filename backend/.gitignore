@@ -2,6 +2,18 @@
 /dist
 /node_modules
 /build
+certs
+release
+backups
+sea-prep.blob
+*.exe
+!nsis-installer-windows/nssm.exe
+!nsis-installer-windows/node.exe
+output
+sefaz-temp
+diff.txt
+/nsis-installer-windows/server.js
+public
 
 # Logs
 logs
@@ -55,4 +67,5 @@ pids
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
+src/common/scripts/backup.sql
 /generated/prisma
