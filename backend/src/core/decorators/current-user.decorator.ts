@@ -1,13 +1,12 @@
-/* eslint-disable @typescript-eslint/no-unsafe-member-access */
-/* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
-import { JwtPayload } from '../guards/jwt-auth.guard';
+import { Role } from '../../../generated/prisma/client';
+
+export interface JwtPayload {
+  sub: number;
+  role: Role;
+  customerId: number | null;
+}
 
 export const CurrentUser = createParamDecorator(
-  (data: keyof JwtPayload | undefined, ctx: ExecutionContext) => {
-    const request = ctx.switchToHttp().getRequest();
-    const user = request.user as JwtPayload;
-
-    return data ? user?.[data] : user;
-  },
+  (_data: unknown, ctx: ExecutionContext): JwtPayload => ctx.switchToHttp().getRequest().user,
 );

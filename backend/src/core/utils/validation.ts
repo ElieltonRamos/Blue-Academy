@@ -10,23 +10,18 @@ export const ValidationMessages = {
   IS_INT: (field: string) => `${field} deve ser um número inteiro`,
   MIN: (field: string, min: number) => `${field} deve ser no mínimo ${min}`,
   MAX: (field: string, max: number) => `${field} deve ser no máximo ${max}`,
-  MIN_LENGTH: (field: string, min: number) =>
-    `${field} deve ter no mínimo ${min} caracteres`,
-  MAX_LENGTH: (field: string, max: number) =>
-    `${field} deve ter no máximo ${max} caracteres`,
+  MIN_LENGTH: (field: string, min: number) => `${field} deve ter no mínimo ${min} caracteres`,
+  MAX_LENGTH: (field: string, max: number) => `${field} deve ter no máximo ${max} caracteres`,
   IS_ENUM: (field: string) => `${field} inválido`,
   IS_BOOLEAN: (field: string) => `${field} deve ser verdadeiro ou falso`,
-  EXACT_DIGITS: (field: string, digits: number) =>
-    `${field} deve ter ${digits} dígitos`,
+  EXACT_DIGITS: (field: string, digits: number) => `${field} deve ter ${digits} dígitos`,
   DATE_ONLY: (field: string) => `${field} deve estar no formato AAAA-MM-DD`,
   IS_ARRAY: (field: string) => `${field} deve ser uma lista`,
   ARRAY_NOT_EMPTY: (field: string) => `${field} deve ter ao menos um item`,
-  IS_DECIMAL: (field: string, places: number) =>
-    `${field} deve ser um número com até ${places} casas decimais`,
+  IS_DECIMAL: (field: string, places: number) => `${field} deve ser um número com até ${places} casas decimais`,
 };
 
-export const trim = ({ value }: { value: unknown }) =>
-  typeof value === 'string' ? value.trim() : value;
+export const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
 // String vazia vira null, para limpar um campo opcional
 export const trimOrNull = ({ value }: { value: unknown }) => {
@@ -47,8 +42,7 @@ export const upperOrNull = ({ value }: { value: unknown }) => {
   return upper === '' ? null : upper;
 };
 
-export const digits = ({ value }: { value: unknown }) =>
-  typeof value === 'string' ? value.replace(/\D/g, '') : value;
+export const digits = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.replace(/\D/g, '') : value);
 
 export function IsDateOnly(field: string) {
   return (object: object, propertyName: string) =>
@@ -63,10 +57,7 @@ export function IsDateOnly(field: string) {
             return false;
           }
           const date = new Date(`${value}T00:00:00.000Z`);
-          return (
-            !Number.isNaN(date.getTime()) &&
-            date.toISOString().startsWith(value)
-          );
+          return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
         },
       },
     });
