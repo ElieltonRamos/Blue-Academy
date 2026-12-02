@@ -1,6 +1,6 @@
 # Blue Academy: backend
 
-API do Blue Academy (NestJS 11, Prisma 6.19.3, MySQL). Visão geral do projeto em [`../README.md`](../README.md) e convenções de código em [`instrucoes.txt`](instrucoes.txt).
+API do Blue Academy (NestJS 11, Prisma 7, MySQL). Visão geral do projeto em [`../README.md`](../README.md) e convenções de código em [`instrucoes.txt`](instrucoes.txt).
 
 ## Setup
 
@@ -8,6 +8,7 @@ API do Blue Academy (NestJS 11, Prisma 6.19.3, MySQL). Visão geral do projeto e
 npm install
 # criar o .env (variáveis abaixo)
 npm run prisma:generate && npm run prisma:migrate
+npm run prisma:seed
 npm run start:dev
 ```
 
@@ -15,7 +16,7 @@ npm run start:dev
 
 | Variável             | Uso                                                        |
 | -------------------- | ---------------------------------------------------------- |
-| `DATABASE_URL`       | Conexão MySQL (`url = env("DATABASE_URL")` no schema)      |
+| `DATABASE_URL`       | Conexão MySQL (definida no `prisma.config.ts`)             |
 | `JWT_SECRET`         | Secret de assinatura e validação do JWT                    |
 | `LICENSE_KEY`        | Chave de licença gravada em `Company.licenseKey` pelo seed |
 | `PAGARME_SECRET_KEY` | Chave secreta do Pagar.me (só no backend)                  |
@@ -27,20 +28,21 @@ npm run start:dev
 - **snake_case no banco, camelCase no código.** Todas as colunas têm `@map` e todas as tabelas têm `@@map`. Os nomes dos models e campos do Prisma Client continuam em camelCase, então o código da aplicação não muda.
 - Tabelas: `companies`, `users`, `plans`, `vouchers`, `customers`, `addresses`, `payment_cards`, `subscriptions`, `charges`, `webhook_events`, `audit_logs`.
 - Tipos do Prisma (`PrismaClient`, `Role`, `Company`) são importados de `generated/prisma/client`, caminho definido em `output` no generator.
-- Em desenvolvimento, mudanças de mapeamento são aplicadas com `npx prisma migrate reset` (recria o banco a partir do schema).
+- Em desenvolvimento, mudanças de mapeamento são aplicadas com `npm run prisma:reset` (`migrate reset --force`: recria o banco a partir do schema).
 
 ### Seed
 
-`prisma/seeds/company-seed.ts` (`seedCompany`) cria a `Company` de id 1 com `upsert`.
+`npm run prisma:seed` executa `prisma/seeds/seed.ts`. O `seedCompany` (`prisma/seeds/company-seed.ts`) cria a `Company` de id 1 com `upsert`.
 
 - `licenseKey` é obrigatória no schema e vem de `LICENSE_KEY` no `.env`.
 - Se a variável não estiver definida, o seed lança erro em vez de gravar uma chave vazia.
-- Se o script de seed roda fora do Nest, ele precisa carregar o `.env` (`dotenv` ou `node --env-file=.env`).
+- O seed roda fora do Nest (via `tsx`), então precisa carregar o `.env` (`dotenv` está nas dependências).
 
 ## Autenticação
 
 - **Login único.** `POST /auth/login` (`AuthController` → `AuthService.login`) recebe `email` e `password` e devolve `{ accessToken }`.
 - **Payload do JWT:** `sub`, `name`, `role`, `customerId`. O `name` vai no token para que os logs identifiquem quem executou a ação, sem consulta extra ao banco. Se o usuário trocar de nome, o log mostra o nome antigo até o token expirar.
+- **Hash de senha:** `bcryptjs` (`compare` no `AuthService.login`).
 - **Falha de login:** sempre a mesma mensagem (`Email ou senha inválidos`), seja usuário inexistente, inativo ou senha errada. O log registra o motivo, sem email, senha nem token.
 - **`JwtModule.registerAsync`** lê `JWT_SECRET` pelo `ConfigService`, com expiração fixa em `1d`.
 - **`ConfigModule.forRoot({ isGlobal: true })`** no `AppModule`, para o `ConfigService` estar disponível no `JwtModule` e na `JwtStrategy`.

@@ -22,7 +22,7 @@ Fora da fase 1: venda avulsa, diária/freepass, controle de acesso, turmas, trei
 
 | App         | Stack                                                                                                   |
 | ----------- | ------------------------------------------------------------------------------------------------------- |
-| `backend/`  | NestJS 11, Prisma 6.19.3 (versão fixa), MySQL                                                           |
+| `backend/`  | NestJS 11, Prisma 7, MySQL                                                                              |
 | `frontend/` | Angular (standalone, signals), app único com as áreas `public/`, `admin/` e `customer/` (em construção) |
 
 Gateway de pagamento: **Pagar.me** (API v5, assinaturas).
@@ -45,8 +45,9 @@ docker run -d --name blue-academy-db \
 
 # Backend
 cd backend && npm install
-# criar o .env (variáveis em backend/README.md)
+# criar o .env (variáveis em backend/README.md), incluindo LICENSE_KEY
 npm run prisma:generate && npm run prisma:migrate
+npm run prisma:seed
 npm run start:dev
 ```
 
@@ -61,15 +62,17 @@ Frontend: em construção. A URL da API fica em `environment.ts` (`apiUrl`) e a 
 - **Gateway atrás de interface.** O Pagar.me é isolado em `PaymentGateway`; o restante do sistema não conhece a API dele.
 - **Eventos internos** (`@nestjs/event-emitter`): o checkout emite eventos (ex.: `subscription.activated`) e módulos futuros apenas escutam.
 - **Cartão nunca passa em claro pelo backend.** Tokenização no front; o backend guarda só bandeira, últimos 4 dígitos, titular e validade.
+- **Banco em snake_case.** Toda coluna tem `@map` e toda tabela tem `@@map`; o código (models e campos do Prisma Client) continua em camelCase.
+- **Guards globais.** `JwtAuthGuard` e `RolesGuard` valem para todas as rotas; rotas abertas usam `@Public()`.
 - **Front único** para venda, admin e área do cliente, com rotas lazy-loaded e guards por role.
 
 ## Pontos de atenção
 
-1. **Prisma fixo na versão 6.19.3** (`prisma` e `@prisma/client`, sem `^`). O `npm install prisma` sem versão instala hoje o Prisma 8 (release candidate), que é uma reescrita e não foi adotado. Rodar sempre os comandos dentro de `backend/` (ou via `npm run`), para usar o binário local. Gerador `prisma-client-js`, `url = env("DATABASE_URL")` no schema e **sem** `prisma.config.ts`.
+1. **Prisma 7** (`prisma` e `@prisma/client` `^7.10.0`), com o driver adapter `@prisma/adapter-mariadb`. Gerador `prisma-client` com `output` em `generated/prisma`; tipos importados de `generated/prisma/client`. A conexão com o banco é definida no `prisma.config.ts` (o `datasource` do schema não tem `url`). Rodar sempre os comandos dentro de `backend/` (ou via `npm run`), para usar o binário local.
 2. **Login do cliente:** os prints de referência não têm campo de senha no cadastro. O método (senha ou link/código por e-mail) está em definição.
 3. **Webhooks e ciclo de vida da assinatura** (falha, retentativa, inadimplência, cancelamento, estorno) concentram a maior complexidade e precisam de teste no sandbox do Pagar.me antes das telas do admin.
 4. **Regra de promoção:** o plano promocional vale para quem não teve contrato promocional nos últimos 12 meses, verificado por CPF em `Subscription.promotional`.
-5. **Em construção / não definido:** seed, permissões do `OPERATOR`, eventos de webhook tratados, deploy.
+5. **Em construção / não definido:** permissões do `OPERATOR`, eventos de webhook tratados, deploy.
 
 # 📄 Licença
 

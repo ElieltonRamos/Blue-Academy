@@ -3,6 +3,7 @@ import { HttpException, Injectable, Logger, NotFoundException } from '@nestjs/co
 import { UpdateCompanyDto } from './dto/update-company.dto';
 import { PrismaService } from '../../core/database/prisma.service';
 import { CompanyResponseDto } from './dto/company-response.dto';
+import { PublicCompanyResponseDto } from './dto/public-company-response.dto';
 
 export const COMPANY_ID = 1;
 
@@ -77,5 +78,10 @@ export class CompanyService {
     } catch (error) {
       this.rethrow(error, `Falha ao editar empresa (actor=${actor})`);
     }
+  }
+
+  async getPublicCompany(): Promise<PublicCompanyResponseDto> {
+    const company = await this.findCompanyOrFail();
+    return new PublicCompanyResponseDto(company);
   }
 }

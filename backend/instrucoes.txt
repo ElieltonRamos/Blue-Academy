@@ -11,13 +11,20 @@ backend/
       auth, users, company, plans, vouchers, customers, subscriptions,
       charges, checkout, payments/pagarme
     core/        código compartilhado
+      database/
+        prisma.module.ts   PrismaModule
+        prisma.service.ts  PrismaService
       decorators/
+        current-user.decorator.ts   CurrentUser e JwtPayload
+        public.decorator.ts         Public
+        roles.decorator.ts          Roles
       guards/
+        jwt-auth.guard.ts
+        roles.guard.ts
       utils/
         validation.ts   ValidationMessages, transformações e validadores
       paginated-response.ts
       pagination-query.dto.ts
-      PrismaService
 
 - Módulos novos ficam em src/modules/<modulo>.
 - Dentro de cada módulo: module, controller, service, dto/ (e entities/ quando
@@ -36,8 +43,10 @@ Todo log de ação informa QUEM fez. Esse "quem" é o actor.
 
 2.1 De onde vem o actor
 - O controller recebe o usuário autenticado com @CurrentUser() e converte em
-  texto (método privado actorOf devolve String(user.sub), pois o JwtPayload
-  tem sub, role e customerId).
+  texto (método privado actorOf devolve `${user.name} (#${user.sub})`, pois
+  o JwtPayload tem sub, name, role e customerId).
+- O name vem do token (preenchido no login). Se o usuário trocar de nome, o
+  log mostra o nome antigo até o token expirar.
 - O controller passa o actor ao service como parâmetro. Em métodos com
   parâmetros opcionais, o actor vem antes deles.
 - Todo método do service disparado por um usuário recebe o actor, inclusive
@@ -50,9 +59,9 @@ Todo log de ação informa QUEM fez. Esse "quem" é o actor.
 Mensagem (actor=X, id=Y, campos=a,b)
 
 Pares chave=valor entre parênteses, sempre com o actor. Exemplos:
-  Plano editado (actor=3, id=2, campos=price,active)
-  Voucher desativado (actor=3, id=5)
-  Plano não encontrado (actor=3, id=9)
+  Plano editado (actor=Fulano (#3), id=2, campos=price,active)
+  Voucher desativado (actor=Fulano (#3), id=5)
+  Plano não encontrado (actor=Fulano (#3), id=9)
 
 2.3 Níveis
 - log   : ação concluída com sucesso (mutações).
@@ -225,7 +234,8 @@ Query de toda listagem paginada:
 - O construtor recebe o model do Prisma e atribui campo a campo. Não usar
   Object.assign(this, model): ele copia tudo, inclusive campos que o DTO não
   declara (e que ficam sem documentação no Swagger).
-- Segredos nunca entram no DTO: passwordHash, chaves do Pagar.me, cardToken.
+- Segredos nunca entram no DTO: passwordHash, chaves do Pagar.me, cardToken,
+  licenseKey e licenseToken.
 - Cartão salvo expõe só brand, last4, expMonth e expYear.
 - Decimal do Prisma vira number (toNumber()).
 - Código interno que precisa de segredo usa método próprio do service,
@@ -263,26 +273,44 @@ validações de DTO, exceptions do Nest e erros de regra de negócio.
 - DTOs: class-validator + class-transformer + Swagger, seguindo a seção 3.
 - ValidationPipe global: whitelist, forbidNonWhitelisted e transform.
   Campo extra no body = 400.
-- Auth: @UseGuards(JwtAuthGuard, RolesGuard), @Roles(...), @Public() para
-  rotas abertas.
+- Auth: JwtAuthGuard e RolesGuard são globais (APP_GUARD, nessa ordem, para
+  o request.user existir quando o RolesGuard rodar). Controllers não usam
+  @UseGuards. Rotas abertas: @Public(). Permissão: @Roles(...).
     Painel: @Roles(Role.ADMIN, Role.OPERATOR)
     Área do cliente (/me): @Roles(Role.CUSTOMER), usando o customerId do
       token, nunca um id vindo do corpo ou da URL.
     Empresa e usuários: @Roles(Role.ADMIN)
 - Login único: User é a credencial; Customer é o perfil 1:1 (role CUSTOMER).
   O cadastro cria User + Customer na mesma transação.
+- JwtPayload: sub, name, role e customerId. O name vai no token para os
+  logs identificarem quem executou a ação.
 - Transações com $transaction; serviços auxiliares recebem o tx.
 - Decimal do Prisma deve ser serializado como número nas respostas.
 - Company é uma linha única (id 1), criada pelo seed. Não existe rota de
   criação; a edição trata só os campos enviados. Nenhuma tabela tem
   companyId (uma Company por instalação).
-- Prisma fixo na versão 6.19.3 (prisma e @prisma/client, sem ^). Gerador
-  prisma-client-js, url = env("DATABASE_URL") no schema, sem
-  prisma.config.ts. Rodar comandos do Prisma dentro de backend/ ou via
-  npm run, para usar o binário local.
+- Seed da Company: licenseKey vem de LICENSE_KEY no .env. Sem a variável, o
+  seed falha.
+- Prisma 7 (prisma e @prisma/client ^7.10.0), com o driver adapter
+  @prisma/adapter-mariadb. Gerador prisma-client com output em
+  generated/prisma; tipos (PrismaClient, Role, models) são importados de
+  generated/prisma/client. A conexão com o banco é definida no
+  prisma.config.ts (o datasource do schema.prisma não tem url). Rodar
+  comandos do Prisma dentro de backend/ ou via npm run, para usar o
+  binário local.
+- Hash de senha com bcryptjs.
+- Banco em snake_case: toda coluna tem @map e toda tabela tem @@map. O
+  código (models e campos do Prisma Client) continua em camelCase.
 - Imports que começam em src/ ou são relativos não levam .js no final. Com
   .js o build passa, mas a aplicação quebra ao subir (MODULE_NOT_FOUND)
   quando o import é de valor, como uma função.
+- Tipos usados em parâmetros decorados (ex.: JwtPayload) são importados com
+  `import type` (isolatedModules + emitDecoratorMetadata). DTOs são classes
+  e usam import normal, porque o ValidationPipe precisa deles em runtime.
+- Swagger: addBearerAuth() sem requisito global. @ApiBearerAuth() no nível
+  da classe em controllers 100% protegidos, e só nas rotas protegidas quando
+  o controller mistura públicas e protegidas. Rota @Public() não leva
+  @ApiBearerAuth().
 
 
 6. PAGAMENTOS (PAGAR.ME)
